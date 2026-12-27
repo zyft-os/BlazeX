@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>BlazeX</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#1b1035;--panel:#2a1b4f;--hot:#ff5d2e;--gold:#ffc94d;--ok:#3ddc97;--text:#f6f1ff}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:16px system-ui,sans-serif;max-width:440px;margin:auto;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+header,.row{display:flex;gap:8px;justify-content:space-between;align-items:center}
+h1{font-style:italic;font-size:26px}
+#bal{color:var(--gold);font-weight:800;font-size:20px}
+button,input{font:inherit;color:inherit;border:0;border-radius:10px;background:var(--panel);padding:12px;min-width:0}
+button{font-weight:700;cursor:pointer;flex:1}
+button:disabled{opacity:.45}
+nav{display:flex;gap:6px;margin:16px 0}
+nav .on,#go{background:var(--hot)}
+#stage{height:320px;background:var(--panel);border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden}
+#mult{font-size:56px;font-weight:900}
+#ship{font-size:48px;margin-top:24px}
+#mines{display:grid;grid-template-columns:repeat(5,52px);gap:6px}
+#mines button{height:52px;padding:0;background:var(--bg);font-size:22px}
+canvas{width:100%;height:100%}
+#msg{min-height:24px;text-align:center;margin:10px 0}
+input{width:100%;text-align:center}
+#go{width:100%;margin-top:8px;padding:16px}
+#bonus{width:100%;margin-top:8px}
+small{display:block;text-align:center;opacity:.6;margin-top:12px}
+</style></head><body>
+<header><h1>BlazeX</h1><span id="bal"></span></header>
+<nav><button data-g="rocket">Ракета</button><button data-g="mines">Мины</button><button data-g="plinko">Плинко</button></nav>
+<div id="stage"></div>
+<div id="msg" aria-live="polite"></div>
+<div class="row"><button id="half">½</button><input id="bet" type="number" inputmode="numeric" value="50" min="1" aria-label="Ставка"><button id="dbl">×2</button></div>
+<button id="go"></button>
+<button id="bonus">Забрать ежедневные 500 фишек</button>
+<small>Фишки виртуальные: их нельзя купить или вывести.</small>
+<script>
+const tg=window.Telegram?.WebApp; tg?.ready(); tg?.expand();
+const $=id=>document.getElementById(id);
+let s={bal:1000,day:''};
+try{s={...s,...JSON.parse(localStorage.getItem('blazex'))}}catch(e){}
+let game='rocket',busy=false,act=null;
+function save(){
+  $('bal').textContent=Math.floor(s.bal)+' фишек';
+  $('bonus').disabled=s.day===new Date().toDateString();
+  try{localStorage.setItem('blazex',JSON.stringify(s))}catch(e){}
+}
+const say=t=>$('msg').textContent=t;
+const buzz=t=>tg?.HapticFeedback?.notificationOccurred(t);
+function take(){
+  const b=Math.floor(+$('bet').value);
+  if(!(b>0)||b>s.bal){say('Введите ставку не больше баланса');return 0}
+  s.bal-=b;save();lock(true);say('');return b;
+}
+function lock(v){busy=v;for(const e of document.querySelectorAll('nav button,#bet,#half,#dbl'))e.disabled=v}
+function end(win){
+  s.bal+=Math.floor(win);save();lock(false);act=null;
+  say(win?'Выигрыш: '+Math.floor(win):'Ставка проиграла');buzz(win?'success':'error');
+  $('go').textContent='Играть';$('go').disabled=false;
+}
+const games={
+ rocket(){
+  $('stage').innerHTML='<div id="mult">1.00×</div><div id="ship">🚀</div>';
+  return ()=>{
+   const bet=take();if(!bet)return;
+   const crash=Math.max(1,.97/(1-Math.random())),t0=Date.now();let m=1,live=true;
+   $('ship').textContent='🚀';$('go').textContent='Забрать';
+   act=()=>{tick();if(live){live=false;$('ship').textContent='🪂';end(bet*m)}};
+   function tick(){
+    if(!live)return;
+    const now=Math.exp((Date.now()-t0)/8000);
+    if(now>=crash){live=false;m=crash;$('ship').textContent='💥';end(0)}else m=now;
+    $('mult').textContent=m.toFixed(2)+'×';
+   }
+   (function loop(){tick();if(live)requestAnimationFrame(loop)})();
+  }
+ },
+ mines(){
+  $('stage').innerHTML='<div id="mines">'+'<button disabled></button>'.repeat(25)+'</div>';
+  const cells=[...$('mines').children];
+  return ()=>{
+   const bet=take();if(!bet)return;
+   const bombs=new Set();while(bombs.size<3)bombs.add(Math.random()*25|0);
+   let k=0,m=1;
+   const stop=win=>{cells.forEach((c,i)=>{c.disabled=true;if(bombs.has(i))c.textContent='💣'});end(win)};
+   act=()=>stop(bet*m);
+   $('go').textContent='Откройте клетку';$('go').disabled=true;
+   cells.forEach((c,i)=>{c.disabled=false;c.textContent='';c.onclick=()=>{
+    c.disabled=true;
+    if(bombs.has(i))return stop(0);
+    c.textContent='💎';m*=(25-k)/(22-k);if(!k)m*=.97;k++;
+    $('go').disabled=false;$('go').textContent='Забрать '+Math.floor(bet*m);
+    if(k===22)act();
+   }});
+  }
+ },
+ plinko(){
+  $('stage').innerHTML='<canvas width="360" height="320"></canvas>';
+  const x=$('stage').firstChild.getContext('2d'),M=[5,2,1.1,1,.5,1,1.1,2,5];
+  function draw(ball,hit){
+   x.clearRect(0,0,360,320);x.fillStyle='#8f7bc4';
+   for(let r=0;r<8;r++)for(let i=0;i<=r;i++){x.beginPath();x.arc(180+(i-r/2)*38,40+r*29,4,0,7);x.fill()}
+   x.textAlign='center';x.font='bold 14px system-ui';
+   M.forEach((v,i)=>{x.fillStyle=i===hit?'#3ddc97':'#ffc94d';x.fillText(v+'×',28+i*38,298)});
+   if(ball){x.fillStyle='#ff5d2e';x.beginPath();x.arc(ball[0],ball[1],9,0,7);x.fill()}
+  }
+  draw();
+  return ()=>{
+   const bet=take();if(!bet)return;
+   $('go').disabled=true;
+   const path=[[180,15]];let right=0;
+   for(let r=0;r<8;r++){path.push([180+(right-r/2)*38,30+r*29]);right+=Math.random()<.5}
+   path.push([28+right*38,275]);
+   const t0=performance.now();
+   requestAnimationFrame(function step(now){
+    const p=Math.max(0,(now-t0)/170),i=Math.floor(p),f=p-i;
+    if(i>=path.length-1){draw(path.at(-1),right);return end(bet*M[right])}
+    const a=path[i],b=path[i+1];
+    draw([a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f*f]);requestAnimationFrame(step);
+   });
+  }
+ }
+};
+let start;
+function open(g){
+  game=g;say('');start=games[g]();$('go').textContent='Играть';
+  for(const b of document.querySelectorAll('nav button'))b.className=b.dataset.g===g?'on':'';
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>open(b.dataset.g));
+$('go').onclick=()=>busy?act?.():start();
+$('half').onclick=()=>$('bet').value=Math.max(1,$('bet').value/2|0);
+$('dbl').onclick=()=>$('bet').value=Math.max(1,Math.min(Math.floor(s.bal),$('bet').value*2));
+$('bonus').onclick=()=>{s.bal+=500;s.day=new Date().toDateString();save();say('Начислено 500 фишек')};
+save();open(game);
+</script></body></html>
