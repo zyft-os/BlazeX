@@ -113,7 +113,7 @@ button.tile.boom{background:radial-gradient(circle,#ff5a1f,#4a0a00);border-color
 <div class="row chips stake"><button id="half" aria-label="Уменьшить ставку">−</button><input id="bet" type="number" inputmode="numeric" value="50" min="1" aria-label="Ставка"><button id="dbl" aria-label="Увеличить ставку">+</button></div>
 <button id="go"></button>
 <small>Фишки виртуальные: их нельзя купить или вывести.</small></div></section>
-<section class="page" id="bonuses" hidden><h2>Бонусы</h2><div class="card center"><div class="big"><i class="e e-gift"></i></div><b>Ежедневный подарок</b><strong>+500 000</strong><p>виртуальных фишек, раз в день</p><button id="bonus">Забрать</button></div></section>
+<section class="page" id="bonuses" hidden><h2>Бонусы</h2><div class="card center"><div class="big"><i class="e e-gift"></i></div><b>Ежедневный подарок</b><strong>+2 000</strong><p>виртуальных фишек, раз в день</p><button id="bonus">Забрать</button></div></section>
 <section class="page" id="rating" hidden><h2>Рейтинг</h2><div class="periods"><button data-d="1">Сегодня</button><button data-d="7" class="on">Неделя</button><button data-d="0">Всё время</button></div><div id="pod"></div><div class="card list" id="top"></div><small>Это ваши лучшие выигрыши. Общий рейтинг игроков появится после подключения сервера.</small></section>
 <section class="page" id="profile" hidden>
 <div class="card center"><div id="ava"></div><h2 id="name"></h2><p id="lvl"></p><div class="bar"><i id="prog"></i></div><p>Баланс фишек</p><strong id="bal2"></strong><div class="two"><button id="get">Получить фишки</button><button id="toHist">История</button></div></div>
@@ -135,10 +135,20 @@ let busy=false,act=null,start,days=7;
 const fmt=n=>Math.floor(n).toLocaleString('ru');
 function save(){
  $('bal').textContent=$('bal2').textContent=fmt(s.bal);
- $('bonus').disabled=false;$('bonus').textContent='Забрать';
+ updateBonus();
  try{localStorage.setItem('blazex',JSON.stringify(s))}catch(e){}
 }
-const say=t=>$('msg').textContent=t;
+function updateBonus(){
+ const got=s.day===new Date().toDateString();
+ $('bonus').disabled=got;
+ $('bonus').textContent=got?'Получено. Возвращайтесь завтра':'Забрать';
+}
+function scheduleBonusRefresh(){
+ const now=new Date(),midnight=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);
+ setTimeout(()=>{updateBonus();scheduleBonusRefresh()},midnight.getTime()-now.getTime()+100);
+}
+updateBonus();scheduleBonusRefresh();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)updateBonus()});const say=t=>$('msg').textContent=t;
 function beep(f,len=.08,at=0){
  if(!s.sound)return;
  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();
@@ -253,7 +263,7 @@ const stepOf=v=>Math.max(10,10**Math.floor(Math.log10(Math.max(v,1))));
 $('half').onclick=()=>{tap();const v=+$('bet').value;setBet(v-stepOf(v-1))};
 $('dbl').onclick=()=>{tap();const v=+$('bet').value;setBet(Math.min(s.bal,v+stepOf(v)))};
 $('go').onclick=()=>busy?act?.():start();
-$('bonus').onclick=()=>{s.bal+=500000;save();tap()};
+$('bonus').onclick=()=>{if(s.day===new Date().toDateString())return;s.bal+=2000;s.day=new Date().toDateString();save();tap()};
 const row=(icon,r)=>`<div>${icon} ${r.game}<small>${new Date(r.t).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</small><b class="${r.pay>r.bet?'up':''}">${r.pay>r.bet?'+':'−'}${fmt(Math.abs(r.pay-r.bet))}</b></div>`;
 function render(){
  const L=Math.floor(Math.sqrt(s.rounds/5))+1,from=5*(L-1)**2,to=5*L*L;
